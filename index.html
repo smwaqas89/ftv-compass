@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d1322">
+<title>Which way the TV faces</title>
+<style>
+:root{--night:#0d1322;--pane:#182036;--line:rgba(238,241,246,.12);--moon:#eef1f6;--dim:#9aa4ba;--amber:#f0b45a;--amberink:#2a1c05}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--night);color:var(--moon);font:17px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif}
+body{padding:calc(26px + env(safe-area-inset-top)) 20px calc(28px + env(safe-area-inset-bottom));max-width:480px;margin:0 auto;text-align:center}
+h1{font-size:22px;font-weight:600;margin:0 0 6px}
+p{margin:0 auto;color:var(--dim);max-width:34ch}
+.dial{position:relative;width:min(78vw,320px);aspect-ratio:1;margin:30px auto 18px}
+.dial svg{width:100%;height:100%;display:block}
+#rose{transform-origin:160px 160px;transition:transform .12s linear}
+@media (prefers-reduced-motion:reduce){#rose{transition:none}}
+.deg{font-size:64px;font-weight:200;line-height:1;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+.word{font-size:19px;margin-top:4px;min-height:28px}
+#warn{color:var(--amber);font-size:15px;min-height:22px;margin-top:8px}
+button{font:inherit;font-weight:600;border-radius:16px;padding:15px 18px;width:100%;margin-top:14px;border:1px solid var(--line);background:var(--pane);color:var(--moon)}
+button.go{background:var(--amber);border-color:var(--amber);color:var(--amberink)}
+button:focus-visible{outline:3px solid var(--moon);outline-offset:3px}
+button[disabled]{opacity:.45}
+.fine{font-size:14px;margin-top:22px}
+</style></head><body>
+<h1>Point the phone at the TV</h1>
+<p id="how">Sit where you watch from. Hold the phone flat, with its top edge toward the TV.</p>
+<div class="dial" aria-hidden="true"><svg viewBox="0 0 320 320">
+ <rect x="104" y="6" width="112" height="16" rx="5" fill="#eef1f6"/>
+ <path d="M160 34 l9 14 h-18z" fill="#eef1f6"/>
+ <circle cx="160" cy="172" r="118" fill="#182036" stroke="rgba(238,241,246,.14)"/>
+ <g id="rose">
+  <g stroke="rgba(238,241,246,.28)" stroke-width="2" id="ticks"></g>
+  <path d="M160 66 l10 22 h-20z" fill="#f0b45a"/>
+  <text x="160" y="114" text-anchor="middle" font-size="22" font-weight="600" fill="#f0b45a">N</text>
+  <text x="160" y="270" text-anchor="middle" font-size="17" fill="#9aa4ba">S</text>
+  <text x="254" y="178" text-anchor="middle" font-size="17" fill="#9aa4ba">E</text>
+  <text x="66" y="178" text-anchor="middle" font-size="17" fill="#9aa4ba">W</text>
+ </g>
+ <circle cx="160" cy="172" r="5" fill="#eef1f6"/>
+</svg></div>
+<div class="deg" id="deg">–</div>
+<div class="word" id="word"></div>
+<div id="warn" role="status"></div>
+<button id="start" class="go">Turn on the compass</button>
+<button id="use" class="go" hidden disabled>Use this direction</button>
+<p class="fine" id="fine">The reading goes straight from this phone to your Fire TV. Nothing is stored here.</p>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)},NAMES=['north','northeast','east','southeast','south','southwest','west','northwest'];
+// the rose is drawn around (160,172); ticks every 30 degrees
+var t='';for(var i=0;i<12;i++){var a=i*30*Math.PI/180,x1=160+Math.sin(a)*108,y1=172-Math.cos(a)*108,x2=160+Math.sin(a)*(i%3?100:94),y2=172-Math.cos(a)*(i%3?100:94);t+='<line x1="'+x1.toFixed(1)+'" y1="'+y1.toFixed(1)+'" x2="'+x2.toFixed(1)+'" y2="'+y2.toFixed(1)+'"/>'}
+$('ticks').innerHTML=t;$('rose').style.transformOrigin='160px 172px';
+// only ever hand the reading back to the Fire TV portal on the local network
+var back='',m=/[?&]back=([^&]+)/.exec(location.search);
+if(m){try{var b=decodeURIComponent(m[1]);if(/^http:\/\/(ftv\.local|(\d{1,3}\.){3}\d{1,3}):8780$/.test(b))back=b}catch(e){}}
+var sx=0,sy=0,have=false,head=0,shown=0;
+function reading(h,acc){
+ if(h==null||isNaN(h))return;
+ var r=h*Math.PI/180;sx=sx*.8+Math.sin(r)*.2;sy=sy*.8+Math.cos(r)*.2;
+ head=(Math.atan2(sx,sy)*180/Math.PI+360)%360;
+ var d=((-head-shown+540)%360)-180;shown+=d;$('rose').style.transform='rotate('+shown.toFixed(1)+'deg)';
+ $('deg').textContent=Math.round(head)%360+'°';$('word').textContent='The TV is to the '+NAMES[Math.round(head/45)%8];
+ $('warn').textContent=(acc!=null&&(acc<0||acc>25))?'Compass is unsure. Move the phone in a figure 8, away from metal.':'';
+ if(!have){have=true;$('start').hidden=true;$('use').hidden=false;$('use').disabled=false;$('how').textContent='Keep it steady until the number settles, then tap the button.'}
+}
+function ios(e){if(e.webkitCompassHeading!=null)reading(e.webkitCompassHeading,e.webkitCompassAccuracy)}
+function other(e){if(e.absolute&&e.alpha!=null)reading((360-e.alpha)%360,null)}
+function listen(){
+ window.addEventListener('deviceorientation',ios);
+ window.addEventListener('deviceorientationabsolute',other);
+ setTimeout(function(){if(!have)$('warn').textContent='No compass reading. Open the Compass app, read the number, and type it in the portal instead.'},4000);
+}
+$('start').onclick=function(){
+ var D=window.DeviceOrientationEvent;
+ if(!D){$('warn').textContent='This browser has no compass. Read the number from the Compass app and type it in the portal.';return}
+ if(typeof D.requestPermission==='function'){D.requestPermission().then(function(s){if(s==='granted')listen();else $('warn').textContent='Compass access was not allowed. Close this tab, open the page again and tap Allow.'}).catch(function(){$('warn').textContent='Compass access was not allowed.'})}
+ else listen();
+};
+$('use').onclick=function(){
+ var v=Math.round(head)%360;
+ if(back)location.href=back+'/?facing='+v;
+ else{$('fine').textContent='Type '+v+' under "Which way the TV faces" in the portal.'}
+};
+if(!back)$('fine').textContent='Opened without a Fire TV to send to. You can still read the number here and type it in the portal.';
+})();
+</script>
+</body></html>
