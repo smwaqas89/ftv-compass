@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0d1322">
+<title>Light wand</title>
+<style>
+:root{--night:#0d1322;--pane:#182036;--line:rgba(238,241,246,.14);--moon:#eef1f6;--dim:#9aa4ba;--glow:#ffd27a;--ink:#2a1c05}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--night);color:var(--moon);font:17px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;overscroll-behavior:none}
+body{display:flex;flex-direction:column;padding:calc(18px + env(safe-area-inset-top)) 18px calc(18px + env(safe-area-inset-bottom));-webkit-user-select:none;user-select:none;touch-action:none}
+h1{font-size:21px;font-weight:600;margin:0 0 2px;text-align:center}
+#status{color:var(--dim);text-align:center;min-height:26px;font-size:15px}
+#intro{margin:auto 0;text-align:center}
+#intro p{color:var(--dim);max-width:30ch;margin:0 auto 26px}
+#pad{flex:1;margin:14px 0;border-radius:28px;border:1px solid var(--line);background:radial-gradient(120% 90% at 50% 40%,#1d2742 0%,#131a2e 70%);display:flex;align-items:center;justify-content:center;text-align:center;color:var(--dim);position:relative;overflow:hidden;transition:box-shadow .15s,border-color .15s}
+#pad.on{border-color:var(--glow);box-shadow:inset 0 0 90px color-mix(in srgb,var(--glow) 34%,transparent);color:var(--moon)}
+#pad b{display:block;color:var(--moon);font-size:22px;font-weight:600;margin-bottom:4px}
+#bar{display:flex;gap:10px}
+button{font:inherit;font-weight:600;border-radius:16px;padding:15px 18px;border:1px solid var(--line);background:var(--pane);color:var(--moon);flex:1}
+button.go{background:var(--glow);border-color:var(--glow);color:var(--ink);width:100%}
+button:focus-visible{outline:3px solid var(--moon);outline-offset:3px}
+[hidden]{display:none!important}
+</style></head><body>
+<h1>Light wand</h1>
+<div id="status" role="status"></div>
+
+<div id="intro">
+ <p>Hold the phone like a remote, pointing at the middle of the TV, then tap.</p>
+ <button id="start" class="go">Start</button>
+</div>
+
+<div id="pad" hidden><div><b id="padTitle">Hold here to write</b><span id="padHint">Move the phone to move your light</span></div></div>
+<div id="bar" hidden><button id="centre">Centre</button><button id="clear">Clear</button></div>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)},st=$('status');
+var tv=(location.hash||'').slice(1);if(!/^lw[a-z0-9]{10}$/.test(tv))tv='';
+var peer=null,conn=null,a0=null,b0=null,a=0,b=0,have=false,down=false,lastSend=0,sent=0,x=.5,y=.5;
+var SPAN_X=38,SPAN_Y=22;                       // degrees of turn and tilt that cross the whole screen
+function say(m){st.textContent=m}
+if(!tv){say('Open this from the Fire TV portal (ftv.local:8780 > Light wand).');$('start').disabled=true}
+
+function wrap(d){return((d+540)%360)-180}
+function onTurn(e){
+ if(e.alpha==null||e.beta==null)return;a=e.alpha;b=e.beta;
+ if(a0==null){a0=a;b0=b}
+ if(!have){have=true;ready()}
+ x=.5+wrap(a0-a)/SPAN_X;y=.5-(b-b0)/SPAN_Y;
+ var now=performance.now();if(conn&&conn.open&&now-lastSend>15){lastSend=now;sent++;try{conn.send({x:+x.toFixed(4),y:+y.toFixed(4),d:down?1:0})}catch(err){}}
+}
+function ready(){$('intro').hidden=true;$('pad').hidden=false;$('bar').hidden=false}
+function centre(){a0=a;b0=b}
+
+function link(){
+ say('Finding the TV…');
+ try{peer=new Peer({debug:1})}catch(e){say('Could not start: '+e);return}
+ peer.on('open',function(){
+  conn=peer.connect(tv,{reliable:false,serialization:'json'});
+  conn.on('open',function(){say('Connected. Point at the TV.');centre()});
+  conn.on('data',function(d){if(d&&d.col){document.documentElement.style.setProperty('--glow',d.col)}});
+  conn.on('close',function(){say('The TV closed the wand. Start it again from the portal.')});
+  conn.on('error',function(e){say('Connection problem: '+(e&&e.type||e))});
+  setTimeout(function(){if(conn&&!conn.open)say('Still trying to reach the TV. Is the phone on the same Wi-Fi as the Fire TV?')},9000);
+ });
+ peer.on('error',function(e){var t=e&&e.type;say(t==='peer-unavailable'?'The TV is not listening. Tap Light wand in the portal again.':'Problem: '+(t||e))});
+ peer.on('disconnected',function(){try{peer.reconnect()}catch(e){}});
+}
+
+$('start').onclick=function(){
+ var D=window.DeviceOrientationEvent;
+ if(!D){say('This browser does not share motion. Try Safari.');return}
+ function go(){window.addEventListener('deviceorientation',onTurn);link();
+  setTimeout(function(){if(!have)say('No motion data from this phone. On iPhone: Settings > Apps > Safari > Motion & Orientation Access.')},4000);
+  try{if(navigator.wakeLock)navigator.wakeLock.request('screen').catch(function(){})}catch(e){}}
+ if(typeof D.requestPermission==='function'){D.requestPermission().then(function(s){if(s==='granted')go();else say('Motion access was not allowed. Reload this page and tap Allow.')}).catch(function(){say('Motion access was not allowed.')})}
+ else go();
+};
+var pad=$('pad');
+function press(v){down=v;pad.classList.toggle('on',v);$('padTitle').textContent=v?'Writing':'Hold here to write'}
+pad.addEventListener('touchstart',function(e){e.preventDefault();press(true)},{passive:false});
+pad.addEventListener('touchend',function(e){e.preventDefault();press(false)},{passive:false});
+pad.addEventListener('touchcancel',function(){press(false)});
+pad.addEventListener('mousedown',function(){press(true)});window.addEventListener('mouseup',function(){press(false)});
+$('centre').onclick=centre;
+$('clear').onclick=function(){try{if(conn&&conn.open)conn.send({clear:1})}catch(e){}};
+document.addEventListener('visibilitychange',function(){if(document.hidden)press(false)});
+})();
+</script>
+</body></html>
